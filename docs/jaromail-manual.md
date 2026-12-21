@@ -175,6 +175,7 @@ Normal reports contain the following stable IDs, including unavailable checks:
 | `paths`, `runtime`, `version` | Resolved paths, core modules and assigned version metadata. |
 | `command.NAME` | Required `zsh`, `fetchmail`, `msmtp`, `gpg`, `pinentry`, `notmuch`, `maddr`, `mdeliver`, `mpick`, `openssl`, `awk`, `sed`, `grep`, `find`, `hostname`, `sqlite3`; `command.mutt` accepts Mutt or NeoMutt. |
 | `optional.NAME` | Optional `pass`, `secret-tool`, `wipe`, `srm`, `alot`, `mixmaster`, `nc`, `tomb`. A selected keyring can separately require one of these. |
+| `attachments` | Available viewers and missing optional preview tools. This check searches the command path without launching any viewer. |
 | `helper.NAME` | Native `fetchaddr`, `parsedate`, `dotlock`, `gpgewrap`, `abook`, `jaro-filter-compile`, `jaro-sieve-filter`, `jaro-outbox`. |
 | `mail.root`, `maildirs` | Mail-root access and discovered Maildir layouts/permissions. |
 | `account`, `trust`, `keyring` | Data validation and offline configuration checks, without account values or credential retrieval. |
@@ -297,6 +298,38 @@ The most important files to start configuring are:
 -   `Filters.txt` : Full set of mailinglist sorting rules
 -   `Applications.txt` : mime type associations to programs used to open attachments
 -   `Mutt.txt` : mutt specific custom configurations
+
+### Viewing attachments
+
+Press **v** on a message in Mutt or NeoMutt, select the attachment and
+press **Enter** to open it. Press **P** to request a preview in the pager.
+Without a graphical display, Jaromail defaults to the pager. For text
+attachments that Mutt displays directly, **m** requests the mailcap viewer.
+
+Run `jaro doctor` to see which optional tools are available. Jaromail uses
+`file` to identify attachments labeled `application/octet-stream`.
+Desktop viewers include `xdg-open`, `gio open`, macOS `open` and WSL
+`wslview`. With a graphical display, `feh` can also open images.
+
+| Preview | Optional tool |
+| --- | --- |
+| Images | `chafa` |
+| PDF | `pdftotext` |
+| ZIP and tar contents | `unzip` and `tar` |
+| Word and OpenDocument text | `pandoc` for DOCX, ODT and RTF, `antiword` for DOC |
+| Excel spreadsheets | `xls2csv` for XLS and `xlsx2csv` for XLSX |
+
+Jaromail saves a private copy under `Attachments/` when its viewer runs.
+If `invoice.pdf` already exists, the next copy becomes `invoice-1.pdf`.
+If a preview tool is missing, the pager shows the saved path.
+
+The default viewers refuse recognized executables, scripts and shortcuts.
+Treat attachments from unknown senders with care. Custom handlers take
+precedence and control what they launch. To choose a viewer, add a line
+such as `image/jpeg feh` to `Applications.txt` in your mail directory.
+Put specific types before wildcards like `image/*`. For commands with
+arguments, use the `mailcap` file in the same directory. Jaromail checks
+personal and system mailcap entries before using its fallback viewers.
 
 ### Accounts
 

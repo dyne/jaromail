@@ -44,35 +44,34 @@ use_notmuch() {
 		[[ "$subcommand" != "peek" ]]
 }
 
-# Leave plain text and message bodies to Mutt. These viewers run on demand.
+# Enter selects the first entry. The pager only considers copiousoutput entries.
 write_default_mailcap() {
-	local viewer mime
-	if [[ $OS == MAC ]] && command -v open >/dev/null; then
-		viewer='open -g'
-	elif [[ -n ${WSL_DISTRO_NAME:-} ]] && command -v wslview >/dev/null; then
+	local viewer='' mime
+	local helper='zsh -f "$JARO_ATTACHMENT"'
+	if [[ $OS == MAC && -z ${SSH_CONNECTION:-}${SSH_TTY:-} ]] && (( $+commands[open] )); then
+		viewer=open
+	elif [[ -n ${WSL_DISTRO_NAME:-} && -z ${SSH_CONNECTION:-}${SSH_TTY:-} ]] && (( $+commands[wslview] )); then
 		viewer=wslview
-	elif command -v xdg-open >/dev/null; then
-		viewer=xdg-open
-	elif command -v gio >/dev/null; then
-		viewer='gio open'
-	else
-		if command -v chafa >/dev/null; then
-			print -r -- 'image/*; chafa %s; copiousoutput'
-		elif command -v feh >/dev/null; then
-			print -r -- 'image/*; feh %s'
+	elif [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+		if (( $+commands[xdg-open] )); then viewer=xdg-open
+		elif (( $+commands[gio] )); then viewer=gio
+		elif (( $+commands[feh] )); then viewer=feh
 		fi
-		return 0
 	fi
 
 	for mime in 'image/*' 'audio/*' 'video/*' 'application/*' \
 		text/calendar text/vcard text/x-vcard text/csv text/rtf; do
-		print -r -- "$mime; $viewer %s"
+		if [[ -n $viewer && ( $viewer != feh || $mime == 'image/*' ) ]]; then
+			print -r -- "$mime; $helper open %s %t $viewer"
+		fi
+		print -r -- "$mime; $helper preview %s %t; copiousoutput"
 	done
 }
 
 # Stage mailcap attachments, converting paths for Windows executables.
 write_staged_mailcap() {
 	local line mime rest command attributes executable converted
+	local stage='p=$(zsh -f "$JARO_ATTACHMENT" stage %s)'
 	local -a command_words
 
 	while IFS= read -r line || [[ -n "$line" ]]; do
@@ -86,10 +85,10 @@ write_staged_mailcap() {
 			if [[ -n "$executable" ]]; then
 				if [[ -x /usr/bin/wslpath && "$executable" == *.exe ]]; then
 					converted="${command//\%s/\"\$w\"}"
-					print -r -- "${mime}; a=\"\${JAROMAILDIR:-$MAILDIRS}/Attachments\" && mkdir -p \"\$a\" && f=\`basename %s\` && cp -f %s \"\$a/\$f\" && p=\"\$a/\$f\" && w=\$(/usr/bin/wslpath -w \"\$p\") &&${converted}${attributes}"
+					print -r -- "${mime}; $stage && w=\$(/usr/bin/wslpath -w \"\$p\") &&${converted}${attributes}"
 				else
 					converted="${command//\%s/\"\$p\"}"
-					print -r -- "${mime}; a=\"\${JAROMAILDIR:-$MAILDIRS}/Attachments\" && mkdir -p \"\$a\" && f=\`basename %s\` && cp -f %s \"\$a/\$f\" && p=\"\$a/\$f\" &&${converted}${attributes}"
+					print -r -- "${mime}; $stage &&${converted}${attributes}"
 				fi
 				continue
 			fi
@@ -145,9 +144,10 @@ set postponed= '$MAILDIRS/postponed/'
 set tmpdir = '$MAILDIRS/.mutt/cache'
 set sendmail = "$WORKDIR/bin/jaro -q queue"
 set header_cache= '$MAILDIRS/.mutt/cache'
-set message_cachedir = '$MAILDIRS/.mutt/cache
+set message_cachedir = '$MAILDIRS/.mutt/cache'
 setenv PATH "$PATH"
 setenv JAROMAILDIR "$MAILDIRS"
+setenv JARO_ATTACHMENT "$WORKDIR/mutt/attachment"
 set editor = "$WORKDIR/bin/jaro -q edit"
 set mailcap_path = "$MAILDIRS/.mutt/mailcap:$HOME/.mailcap:/etc/mailcap:/usr/etc/mailcap:/usr/local/etc/mailcap:$MAILDIRS/.mutt/mailcap.defaults"
 
@@ -262,7 +262,7 @@ EOF
 	} > "$MAILDIRS/.mutt/mailcap"
 
 	# Only use desktop associations after personal and system mailcap entries.
-	write_default_mailcap | write_staged_mailcap > "$MAILDIRS/.mutt/mailcap.defaults"
+	write_default_mailcap > "$MAILDIRS/.mutt/mailcap.defaults"
 
 	rm -f "$MAILDIRS/.mutt/notmuch"
 	touch "$MAILDIRS/.mutt/notmuch"

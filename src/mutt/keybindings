@@ -40,6 +40,9 @@ bind pager <down> next-line
 # space is default next-line already
 bind pager <left> previous-entry
 
+# Show a text preview without launching the desktop viewer.
+bind attach P view-pager
+
 # Little Brother Database settings
 # bind index,pager 	Q	     query
 bind editor 	<tab>	 complete-query

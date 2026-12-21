@@ -404,6 +404,12 @@ Optional \f[CR]pass\f[R], \f[CR]secret\-tool\f[R], \f[CR]wipe\f[R],
 A selected keyring can separately require one of these.
 T}
 T{
+\f[CR]attachments\f[R]
+T}@T{
+Available viewers and missing optional preview tools.
+This check searches the command path without launching any viewer.
+T}
+T{
 \f[CR]helper.NAME\f[R]
 T}@T{
 Native \f[CR]fetchaddr\f[R], \f[CR]parsedate\f[R], \f[CR]dotlock\f[R],
@@ -558,6 +564,74 @@ configured accounts
 open attachments
 .IP \[bu] 2
 \f[CR]Mutt.txt\f[R] : mutt specific custom configurations
+.SS Viewing attachments
+Press \f[B]v\f[R] on a message in Mutt or NeoMutt, select the attachment
+and press \f[B]Enter\f[R] to open it.
+Press \f[B]P\f[R] to request a preview in the pager.
+Without a graphical display, Jaromail defaults to the pager.
+For text attachments that Mutt displays directly, \f[B]m\f[R] requests
+the mailcap viewer.
+.PP
+Run \f[CR]jaro doctor\f[R] to see which optional tools are available.
+Jaromail uses \f[CR]file\f[R] to identify attachments labeled
+\f[CR]application/octet\-stream\f[R].
+Desktop viewers include \f[CR]xdg\-open\f[R], \f[CR]gio open\f[R], macOS
+\f[CR]open\f[R] and WSL \f[CR]wslview\f[R].
+With a graphical display, \f[CR]feh\f[R] can also open images.
+.PP
+.TS
+tab(@);
+lw(35.0n) lw(35.0n).
+T{
+Preview
+T}@T{
+Optional tool
+T}
+_
+T{
+Images
+T}@T{
+\f[CR]chafa\f[R]
+T}
+T{
+PDF
+T}@T{
+\f[CR]pdftotext\f[R]
+T}
+T{
+ZIP and tar contents
+T}@T{
+\f[CR]unzip\f[R] and \f[CR]tar\f[R]
+T}
+T{
+Word and OpenDocument text
+T}@T{
+\f[CR]pandoc\f[R] for DOCX, ODT and RTF, \f[CR]antiword\f[R] for DOC
+T}
+T{
+Excel spreadsheets
+T}@T{
+\f[CR]xls2csv\f[R] for XLS and \f[CR]xlsx2csv\f[R] for XLSX
+T}
+.TE
+.PP
+Jaromail saves a private copy under \f[CR]Attachments/\f[R] when its
+viewer runs.
+If \f[CR]invoice.pdf\f[R] already exists, the next copy becomes
+\f[CR]invoice\-1.pdf\f[R].
+If a preview tool is missing, the pager shows the saved path.
+.PP
+The default viewers refuse recognized executables, scripts and
+shortcuts.
+Treat attachments from unknown senders with care.
+Custom handlers take precedence and control what they launch.
+To choose a viewer, add a line such as \f[CR]image/jpeg feh\f[R] to
+\f[CR]Applications.txt\f[R] in your mail directory.
+Put specific types before wildcards like \f[CR]image/*\f[R].
+For commands with arguments, use the \f[CR]mailcap\f[R] file in the same
+directory.
+Jaromail checks personal and system mailcap entries before using its
+fallback viewers.
 .SS Accounts
 Inside the Mail directory is found the folder \f[B]Accounts\f[R] with
 brief instructions and default templates to fill with Imap and Smtp

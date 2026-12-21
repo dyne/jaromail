@@ -3,6 +3,8 @@
 # To choose a viewer, put one MIME type and executable per line below.
 # The first match wins. Put specific types before wildcards.
 # For commands with arguments, use the mailcap file in this directory.
+# In the attachment menu press P for a pager preview. Run jaro doctor
+# to see which optional viewers and converters are installed.
 
 # image/jpeg       feh
 # image/*          imv

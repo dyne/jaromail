@@ -1,0 +1,144 @@
+#!/usr/bin/env zsh
+# Called by Mutt with a decoded file. Never evaluate MIME data as shell code.
+emulate -L zsh
+setopt pipefail
+umask 077
+
+# Exclusive creation also protects dangling symlinks and concurrent opens.
+stage_attachment() {
+	local directory="$JAROMAILDIR/Attachments" name="$2" fd n=0
+	[[ -n $JAROMAILDIR && -f $1 && $name != *[[:cntrl:]]* ]] || return 1
+	zmodload zsh/system || return 1
+	mkdir -p -- "$directory" || return 1
+	saved="$directory/$name"
+	until sysopen -w -o creat,excl -m 600 -u fd "$saved" 2>/dev/null; do
+		[[ -e $saved || -L $saved ]] || return 1
+		(( ++n ))
+		saved="$directory/$name:r-$n"
+		[[ -z $name:e ]] || saved+=".$name:e"
+	done
+	if ! cat < "$1" >&$fd; then
+		exec {fd}>&-
+		rm -- "$saved"
+		return 1
+	fi
+	exec {fd}>&-
+}
+
+# Display diagnostics in the pager for previews, on stderr for desktop viewers.
+report() {
+	if [[ $action == preview ]]; then
+		print -r -- "$1" "Saved in $saved"
+		exit 0
+	fi
+	print -ru2 -- "$1" "Saved in $saved"
+	exit 1
+}
+
+preview_attachment() {
+	local -a converter
+	case $mime in
+		image/*) converter=(chafa --format=symbols --colors=none --animate=off "$saved") ;;
+		application/pdf) converter=(pdftotext "$saved" -) ;;
+		application/zip|application/x-zip-compressed) converter=(unzip -l "$saved") ;;
+		application/x-tar|application/x-compressed-tar|application/gzip|application/x-bzip2|application/x-xz)
+			converter=(tar -tf "$saved") ;;
+		application/msword) converter=(antiword "$saved") ;;
+		application/vnd.ms-excel) converter=(xls2csv "$saved") ;;
+		application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+			converter=(xlsx2csv "$saved") ;;
+		application/vnd.openxmlformats-officedocument.wordprocessingml.document)
+			converter=(pandoc --sandbox -f docx -t plain "$saved") ;;
+		application/vnd.oasis.opendocument.text)
+			converter=(pandoc --sandbox -f odt -t plain "$saved") ;;
+		application/rtf|text/rtf) converter=(pandoc --sandbox -f rtf -t plain "$saved") ;;
+		text/*) converter=(cat "$saved") ;;
+		*) report "No text preview for $mime. Configure a viewer in Applications.txt or open it in a desktop session." ;;
+	esac
+	(( $+commands[$converter[1]] )) || report "Install $converter[1] to preview $mime."
+	"$converter[@]" || report "$converter[1] could not preview $mime."
+}
+
+# Use the decoded bytes for generic MIME parts. Preserve the original basename
+# and add a useful suffix when the desktop would otherwise see e.g. photo.bin.
+recognize_attachment() {
+	if (( $+commands[file] )); then
+		detected=$(file -b --mime-type -- "$source_file" 2>/dev/null) || detected=''
+	fi
+	[[ $mime == application/octet-stream ]] || return 0
+	[[ -z $detected ]] || mime=$detected
+	# Office documents can look like ZIP containers to file(1).
+	if [[ $mime == application/octet-stream || $mime == application/zip ]]; then
+		case $extension in
+			docx) mime=application/vnd.openxmlformats-officedocument.wordprocessingml.document ;;
+			xlsx) mime=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet ;;
+			odt) mime=application/vnd.oasis.opendocument.text ;;
+			doc) mime=application/msword ;;
+			xls) mime=application/vnd.ms-excel ;;
+			pdf|zip) mime=application/$extension ;;
+			jpeg|jpg|png|gif|webp|avif|heic) mime=image/$extension ;;
+		esac
+	fi
+	case $mime in
+		image/jpeg) [[ $extension == jpg || $extension == jpeg ]] || filename+=.jpg ;;
+		image/png|image/gif|image/webp|application/pdf|application/zip)
+			[[ $extension == ${mime#*/} ]] || filename+=".${mime#*/}" ;;
+		application/vnd.openxmlformats-officedocument.wordprocessingml.document)
+			[[ $extension == docx ]] || filename+=.docx ;;
+		application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+			[[ $extension == xlsx ]] || filename+=.xlsx ;;
+	esac
+}
+
+action=$1
+source_file=$2
+mime=$3:l
+viewer=$4
+filename=$source_file:t
+extension=$filename:e:l
+detected=''
+[[ $action == stage ]] || recognize_attachment
+stage_attachment "$source_file" "$filename" || {
+	print -ru2 -- "Could not save attachment in $JAROMAILDIR/Attachments."
+	exit 1
+}
+
+# Explicit mailcap and Applications.txt commands choose their own viewer.
+if [[ $action == stage ]]; then
+	print -r -- "$saved"
+	exit 0
+fi
+
+# A sender controls both the MIME header and the name. Check both as well
+# as local evidence, including when file(1) isn't available.
+blocked='Refusing to launch an executable, script or shortcut.'
+case $extension in
+	exe|com|bat|cmd|msi|scr|pif|dll|jar|app|appimage|command|desktop|lnk|url|webloc|hta|reg|vbs|js|jse|wsf|ps1|sh|bash|zsh|fish|csh|ksh|scpt|py|pyw|pl|rb|php)
+		report "$blocked" ;;
+esac
+for kind in "$mime" "$detected"; do
+	case $kind in
+		*executable*|*shellscript*|*javascript*|*/x-sh|*/x-python*|*/x-perl|*/x-ruby|*/x-php|*/x-dosexec|*/x-msdownload|*/x-msdos-program|*/x-sharedlib|*/x-desktop|*/x-ms-shortcut|*/x-mach-binary|*/java-archive)
+			report "$blocked" ;;
+	esac
+done
+prefix=''
+read -r -k 32 -u 0 prefix < "$saved" || :
+case $prefix in
+	'#!'*|'MZ'*|$'\x7fELF'*|'[Desktop Entry]'*|'[InternetShortcut]'*) report "$blocked" ;;
+esac
+
+case $action in
+	preview) preview_attachment ;;
+	open)
+		# Never hand an unidentified binary to an OS file association.
+		[[ $mime != application/octet-stream ]] || report 'Unknown file type. Install file or inspect the saved attachment.'
+		case $viewer in
+			open) open -g "$saved" ;;
+			gio) gio open "$saved" ;;
+			xdg-open|wslview|feh) "$viewer" "$saved" ;;
+			*) report 'No desktop viewer. Configure Applications.txt.' ;;
+		esac || report "$viewer could not open $mime. Check your file associations or press P for a preview."
+		;;
+	*) exit 2 ;;
+esac
