@@ -237,6 +237,27 @@ doctor_required_commands() {
     reply=(zsh fetchmail msmtp gpg pinentry notmuch maddr mdeliver mpick openssl awk sed grep find hostname sqlite3)
 }
 
+doctor_attachments() {
+    local tool
+    local -a available missing tools=(file chafa pdftotext unzip tar antiword pandoc xls2csv xlsx2csv)
+    if [[ $OSTYPE == darwin* ]]; then
+        tools+=(open)
+    else
+        tools+=(xdg-open gio feh)
+        [[ -z ${WSL_DISTRO_NAME:-} ]] || tools+=(wslview)
+    fi
+    for tool in "${tools[@]}"; do
+        if (( $+commands[$tool] )); then available+=("$tool")
+        else missing+=("$tool"); fi
+    done
+    local summary="Attachment tools available: ${(j:, :)available:-none}."
+    if (( ${#missing} )); then
+        doctor_check attachments warning "$summary Missing optional tools: ${(j:, :)missing}." 'Install only the viewers and preview tools you need.'
+    else
+        doctor_check attachments ok "$summary" ''
+    fi
+}
+
 doctor_run() {
     setopt localoptions extendedglob
     local bootstrap="$1" account=default REPLY command_name invalid=0
@@ -298,6 +319,7 @@ doctor_run() {
         if (( $+commands[$command_name] )); then doctor_check "optional.$command_name" ok "Optional command $command_name is available." ''
         else doctor_check "optional.$command_name" warning "Optional command $command_name is unavailable." ''; fi
     done
+    doctor_attachments
     for command_name in fetchaddr parsedate dotlock gpgewrap abook jaro-filter-compile jaro-sieve-filter jaro-outbox; do
         if doctor_helper "$command_name"; then doctor_check "helper.$command_name" ok "Native helper $command_name is available." ''
         else doctor_check "helper.$command_name" blocker "Native helper $command_name is missing." 'Build or reinstall jaromail.'; fi

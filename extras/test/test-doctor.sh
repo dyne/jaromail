@@ -93,6 +93,7 @@ with tempfile.TemporaryDirectory(prefix='jaro-doctor-', dir=os.environ.get('TMPD
     expected_ids |= {'command.' + name for name in ['zsh', *required] if name != 'neomutt'} | {'command.mutt'}
     expected_ids |= {'optional.' + name for name in optional if name != 'gnome-keyring-daemon'}
     expected_ids |= {'helper.' + name for name in [*helpers, 'jaro-outbox']}
+    expected_ids.add('attachments')
 
     def structured(f, expected=0, args=('doctor', '--json'), entry=None, complete=True):
         output = run(f, expected, args=args, entry=entry)
@@ -121,13 +122,21 @@ with tempfile.TemporaryDirectory(prefix='jaro-doctor-', dir=os.environ.get('TMPD
                      'eligible=0 held=0 local-recovery=0 invalid=0', 'Version: 6.0.0'))
     f = fixture('configured-json')
     document, checks = structured(f)
-    assert len(checks) == 45, checks.keys()
+    assert checks['attachments']['status'] == 'warning'
+    assert 'pdftotext' in checks['attachments']['explanation']
+    assert 'available: none' in checks['attachments']['explanation']
     assert checks['trust']['status'] == 'unknown' and checks['index']['status'] == 'warning'
     # Both renderers carry exactly the same findings and suggested actions.
     human = run(f)
     for check in document['checks']:
         assert f"{check['status']} [{check['id']}] {check['explanation']}" in human
         if check['next_action']: assert '  Next: ' + check['next_action'] in human
+    f = fixture('attachment-tools')
+    for tool in 'file chafa pdftotext unzip tar antiword pandoc xls2csv xlsx2csv open xdg-open gio feh'.split():
+        (f[4] / tool).symlink_to('wipe')
+    document, checks = structured(f)
+    assert checks['attachments']['status'] == 'ok'
+    assert 'file, chafa, pdftotext' in checks['attachments']['explanation']
     f = fixture('empty-home-absent-mail')
     shutil.rmtree(f[1]); f[1].mkdir()
     shutil.rmtree(f[2])
