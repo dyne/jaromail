@@ -44,8 +44,34 @@ use_notmuch() {
 		[[ "$subcommand" != "peek" ]]
 }
 
-# Stage user mailcap attachments, converting paths for Windows executables.
-write_user_mailcap() {
+# Leave plain text and message bodies to Mutt. These viewers run on demand.
+write_default_mailcap() {
+	local viewer mime
+	if [[ $OS == MAC ]] && command -v open >/dev/null; then
+		viewer='open -g'
+	elif [[ -n ${WSL_DISTRO_NAME:-} ]] && command -v wslview >/dev/null; then
+		viewer=wslview
+	elif command -v xdg-open >/dev/null; then
+		viewer=xdg-open
+	elif command -v gio >/dev/null; then
+		viewer='gio open'
+	else
+		if command -v chafa >/dev/null; then
+			print -r -- 'image/*; chafa %s; copiousoutput'
+		elif command -v feh >/dev/null; then
+			print -r -- 'image/*; feh %s'
+		fi
+		return 0
+	fi
+
+	for mime in 'image/*' 'audio/*' 'video/*' 'application/*' \
+		text/calendar text/vcard text/x-vcard text/csv text/rtf; do
+		print -r -- "$mime; $viewer %s"
+	done
+}
+
+# Stage mailcap attachments, converting paths for Windows executables.
+write_staged_mailcap() {
 	local line mime rest command attributes executable converted
 	local -a command_words
 
@@ -123,7 +149,7 @@ set message_cachedir = '$MAILDIRS/.mutt/cache
 setenv PATH "$PATH"
 setenv JAROMAILDIR "$MAILDIRS"
 set editor = "$WORKDIR/bin/jaro -q edit"
-set mailcap_path = "$MAILDIRS/.mutt/mailcap:$HOME/.mailcap:/etc/mailcap:/etc/mailcap:/usr/etc/mailcap:/usr/local/etc/mailcap"
+set mailcap_path = "$MAILDIRS/.mutt/mailcap:$HOME/.mailcap:/etc/mailcap:/usr/etc/mailcap:/usr/local/etc/mailcap:$MAILDIRS/.mutt/mailcap.defaults"
 
 # Little Brother Database
 set query_command = "$query_executable -q complete -- %s"
@@ -212,67 +238,31 @@ set pgp_list_pubring_command="${cryptowrap} --batch --quiet --with-colons \
 EOF
 	fi
 
-    # MUTT MAILCAP
-	: > "$MAILDIRS/.mutt/mailcap"
-	[[ -r "$MAILDIRS/mailcap" ]] &&
-		write_user_mailcap < "$MAILDIRS/mailcap" >> "$MAILDIRS/.mutt/mailcap"
+	# Keep explicit handlers first, including the text converters used by auto_view.
+	{
+		if [[ -r "$MAILDIRS/mailcap" ]]; then
+			write_staged_mailcap < "$MAILDIRS/mailcap"
+		fi
 
-# 	# charset conversion
-#     cat <<EOF > $MAILDIRS/.mutt/mailcap
-# text/plain; iconv -f iso-8859-1 -t utf-8; test=charset=%{charset} \
-#   && test x`echo \"$charset\" | tr a-z A-Z` = xISO-8859-1; copiousoutput
-# text/plain; cat %s
-# EOF
+		if command -v elinks >/dev/null; then
+			print -r -- 'text/html; elinks -dump -dump-charset %{charset} %s; nametemplate=%s.html; copiousoutput'
+		elif command -v w3m >/dev/null; then
+			print -r -- 'text/html; w3m -I %{charset} -T text/html %s; nametemplate=%s.html; copiousoutput'
+		elif command -v lynx >/dev/null; then
+			print -r -- 'text/html; lynx -dump -assume_charset=%{charset} %s; nametemplate=%s.html; copiousoutput'
+		fi
+		if command -v vcal >/dev/null; then
+			print -r -- 'text/calendar; vcal --all %s; nametemplate=%s.vcal; copiousoutput'
+		fi
 
-# 	# HTML conversion
-wwwtext=w3m
-if command -v elinks > /dev/null; then
-cat <<EOF >> $MAILDIRS/.mutt/mailcap
-text/html; elinks -dump -dump-charset %{charset} %s; nametemplate=%s.html; copiousoutput
-EOF
-elif command -v w3m > /dev/null; then
-cat <<EOF >> $MAILDIRS/.mutt/mailcap
-text/html; w3m -I %{charset} -T text/html %s; nametemplate=%s.html; copiousoutput
-EOF
-elif command -v lynx > /dev/null; then
-cat <<EOF >> $MAILDIRS/.mutt/mailcap
-text/html; lynx -dump -assume_charset=%{charset} %s; nametemplate=%s.html; copiousoutput
-EOF
-fi
+		if [[ -r "$MAILDIRS/Applications.txt" ]]; then
+			awk 'NF >= 2 && $1 !~ /^#/ && index($1, "/") { print $1 "; " $2 " %s" }' \
+				"$MAILDIRS/Applications.txt" | write_staged_mailcap
+		fi
+	} > "$MAILDIRS/.mutt/mailcap"
 
-## TODO: import into gcal?
-	command -v vcal > /dev/null && {
-		# VCAL conversion
-	cat <<EOF >> $MAILDIRS/.mutt/mailcap
-text/calendar; vcal --all %s; nametemplate=%s.vcal; copiousoutput
-EOF
-	}
-
-    { test -r "${MAILDIRS}/Applications.txt" } && {
-
-        # here is the tweak to open attachments
-        # with Mutt without blocking it (fork)
-
-        apptypes=`cat "${MAILDIRS}/Applications.txt"`
-	        for t in ${(f)apptypes}; do
-	            eval `print $t | awk '
-	    { print "_type=" $1 "; _app=" $2 ";" }'`
-				if [[ -x /usr/bin/wslpath && "$_app" == *.exe ]]; then
-					cat <<EOF >> $MAILDIRS/.mutt/mailcap
-${_type}; a="\${JAROMAILDIR:-$MAILDIRS}/Attachments" && mkdir -p "\$a" && f=\`basename %s\` && cp -f %s "\$a/\$f" && p="\$a/\$f" && w=\$(/usr/bin/wslpath -w "\$p") && ${_app} "\$w"
-EOF
-				else
-					cat <<EOF >> $MAILDIRS/.mutt/mailcap
-${_type}; a="\${JAROMAILDIR:-$MAILDIRS}/Attachments" && mkdir -p "\$a" && f=\`basename %s\` && cp -f %s "\$a/\$f" && ${_app} "\$a/\$f"
-EOF
-				fi
-	        done
-	        cat <<EOF >> $MAILDIRS/.mutt/mailcap
-application/*; a="\${JAROMAILDIR:-$MAILDIRS}/Attachments" && mkdir -p "\$a" && f=\`basename %s\` && cp -f %s "\$a/\$f" && jaro preview "\$a/\$f"
-EOF
-    } # Applications.txt
-
-
+	# Only use desktop associations after personal and system mailcap entries.
+	write_default_mailcap | write_staged_mailcap > "$MAILDIRS/.mutt/mailcap.defaults"
 
 	rm -f "$MAILDIRS/.mutt/notmuch"
 	touch "$MAILDIRS/.mutt/notmuch"
