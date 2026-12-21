@@ -30,10 +30,51 @@ printf '%s\n' "$1" > "${EXE_PATH_CAPTURE}"
 EOF
 chmod +x "${test_bin}/msedge.exe"
 
-print -- 'application/octet-stream true' > "${mail_root}/Applications.txt"
+cat > "${test_bin}/xdg-open" <<'EOF'
+#!/bin/sh
+if [ "$1" = -g ]; then shift; fi
+[ "$#" -eq 1 ] || exit 1
+printf '%s\n' "$1" > "$VIEWER_CAPTURE"
+EOF
+chmod +x "${test_bin}/xdg-open"
+ln -s xdg-open "${test_bin}/open"
+ln -s xdg-open "${test_bin}/wslview"
+export VIEWER_CAPTURE="${tmp_root}/viewer-path"
+
+# Start with the unmodified template and no personal mailcap.
+jaro_source open >/dev/null
+muttrc_file="${mail_root}/.mutt/rc"
+mailcap_file="${mail_root}/.mutt/mailcap"
+defaults_file="${mailcap_file}.defaults"
+assert_contains "$(cat "${muttrc_file}")" "${mailcap_file}:$HOME/.mailcap:/etc/mailcap:/usr/etc/mailcap:/usr/local/etc/mailcap:${defaults_file}\"" "personal and system viewers precede defaults"
+defaults="$(cat "${defaults_file}")"
+for mime in 'image/*' 'audio/*' 'video/*' 'application/*' text/calendar text/vcard text/csv; do
+  assert_contains "${defaults}" "${mime}; " "default viewer for ${mime}"
+done
+if grep -Eq '^(text/(plain|html|\*)|\*/\*);' "${defaults_file}"; then
+  print -- "ASSERT FAIL (keep Mutt text handling)"
+  exit 1
+fi
+
+mkdir "${tmp_root}/Mutt cache"
+attachment="${tmp_root}/Mutt cache/IMG_5441.jpeg"
+print -- 'decoded photo' > "${attachment}"
+mailcap_line="$(awk -F';' '$1 == "image/*" { print; exit }' "${defaults_file}")"
+mailcap_command="${mailcap_line#*; }"
+quoted_attachment="'${attachment}'"
+sh -c "${mailcap_command//\%s/${quoted_attachment}}"
+assert_equal "$(cat "${VIEWER_CAPTURE}")" "${mail_root}/Attachments/IMG_5441.jpeg" "JPEG passed to desktop viewer"
+assert_equal "$(cat "${mail_root}/Attachments/IMG_5441.jpeg")" "decoded photo" "viewer gets decoded attachment"
+
+cat > "${mail_root}/Applications.txt" <<'EOF'
+# ignored
+image/* custom-viewer
+application/octet-stream true
+EOF
 cat > "${mail_root}/mailcap" <<'EOF'
 application/pdf; msedge.exe %s
 text/plain; less %s
+image/jpeg; photo-viewer %s
 EOF
 mkdir -p "${mail_root}/.mutt"
 print -- 'application/*; cp %s /stale/tmp' > "${mail_root}/.mutt/mailcap"
@@ -42,8 +83,13 @@ jaro_source open >/dev/null
 
 assert_equal "$(cat "${capture_file}")" "${mail_root}" "mutt inherits active mail root"
 
-muttrc_file="${mail_root}/.mutt/rc"
-mailcap_file="${mail_root}/.mutt/mailcap"
+assert_equal "$(grep -Fc 'image/*;' "${defaults_file}")" 1 "defaults rebuilt once per launch"
+assert_equal "$(awk -F';' '/^image\// {print $1}' "${mailcap_file}")" $'image/jpeg\nimage/*' "user mailcap precedes Applications.txt"
+assert_contains "$(cat "${mailcap_file}")" 'custom-viewer "$p"' "wildcard application receives staged path"
+if grep -q 'ignored' "${mailcap_file}"; then
+  print -- "ASSERT FAIL (skip Applications.txt comments)"
+  exit 1
+fi
 assert_contains "$(cat "${muttrc_file}")" "setenv JAROMAILDIR \"${mail_root}\"" "mutt rc exports active mail root"
 assert_contains "$(cat "${muttrc_file}")" "set mailcap_path = \"${mail_root}/.mutt/mailcap:" "mutt uses rebuilt mailcap"
 assert_contains "$(cat "${mailcap_file}")" "a=\"\${JAROMAILDIR:-${mail_root}}/Attachments\" && mkdir -p \"\$a\"" "persistent attachment path"

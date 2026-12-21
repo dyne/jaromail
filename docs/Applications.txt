@@ -1,7 +1,11 @@
-# Example configuration to match mime/type to applications
-# each line should start with a mime/type and then indicate an executable
-# this file format is basically that of mailcap
+# Jaromail uses your desktop's default viewer for images, audio, video
+# and documents when no personal or system mailcap entry matches.
+# To choose a viewer, put one MIME type and executable per line below.
+# The first match wins. Put specific types before wildcards.
+# For commands with arguments, use the mailcap file in this directory.
 
-# Example:
-# application/rtf  oowriter
+# image/jpeg       feh
+# image/*          imv
+# application/pdf  zathura
+# video/*          mpv
 
