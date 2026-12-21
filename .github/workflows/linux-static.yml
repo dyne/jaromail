@@ -7,6 +7,10 @@ on:
         type: string
         required: false
         default: ''
+      # Releases use both architectures. PRs supply a subset for both stages.
+      architectures:
+        type: string
+        default: '["x86_64","arm64"]'
 
 permissions:
   contents: read
@@ -19,13 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: x86_64
-            musl: x86_64
-            processor: x86_64
-          - arch: arm64
-            musl: arm_64
-            processor: aarch64
+        arch: ${{ fromJSON(inputs.architectures) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,7 +34,7 @@ jobs:
         id: musl
         uses: dyne/musl-action@fe1d1871b096824ddb7aa158f68dd63dabdc9586
         with:
-          target_arch: ${{ matrix.musl }}
+          target_arch: ${{ matrix.arch == 'arm64' && 'arm_64' || 'x86_64' }}
           version: v2.6.0
       - name: Set abook dependency paths
         run: |
@@ -72,7 +70,7 @@ jobs:
         env:
           MUSL_CC: ${{ steps.musl.outputs.CC }}
           ASSIGNED_VERSION: ${{ steps.version.outputs.version }}
-          TARGET_PROCESSOR: ${{ matrix.processor }}
+          TARGET_PROCESSOR: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           cmake -S . -B out/static -G Ninja \
@@ -134,16 +132,12 @@ jobs:
   package:
     name: Linux release with Sieve (${{ matrix.arch }})
     needs: build
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+        arch: ${{ fromJSON(inputs.architectures) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -171,7 +165,7 @@ jobs:
           cmake --build out/runtime --target sieve-runtime
       - name: Assemble and exercise the relocated release archive
         run: |
-          (cd base && sha256sum -c *.sha256)
+          (cd base && sha256sum -c -- *.sha256)
           archives=(base/*.tar.gz)
           archive=${archives[0]##*/}
           bundle=${archive%.tar.gz}
