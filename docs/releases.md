@@ -181,8 +181,15 @@ Both architectures and checksums are uploaded to one draft GitHub release at
 the triggering commit, then published together. Published releases are never
 overwritten. A retry can complete an existing draft on the same commit; missing
 or corrupt local artifacts and conflicting tag commits fail before publication.
-Pull requests run the same static matrix and semantic-version preview as read-only
-checks, uploading preview archives without creating tags or GitHub releases.
+
+Every pull request runs the regression suite, previews the semantic version,
+and builds and tests the x86_64 static archive and its Sieve package.
+Changes to native sources, build tooling, dependencies or packaging also
+run both stages on ARM64. The [architecture selection script](../.github/scripts/pr-architectures.sh)
+checks the full pull request diff. Release builds always cover both architectures.
+Preview archives are uploaded without creating tags or GitHub releases.
+The documentation workflow runs on pull requests that touch documentation,
+the website build or its downloadable installer.
 
 ## Local verification
 

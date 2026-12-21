@@ -4,6 +4,16 @@ on:
   push:
     branches: [master, main]
   pull_request:
+    paths:
+      - 'docs/**'
+      - 'README.md'
+      - 'ChangeLog.md'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'build/install-release.sh'
+      - 'extras/test/installer_test.py'
+      - '.github/scripts/install-ubuntu-packages.sh'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 permissions:

@@ -108,10 +108,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.semver.outputs.nextStrict }}
+      architectures: ${{ steps.targets.outputs.architectures }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Select Linux architectures for the full PR
+        id: targets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash .github/scripts/pr-architectures.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - name: Select release baseline
         id: baseline
         run: python3 build/release.py prepare --output "$GITHUB_OUTPUT"
@@ -140,3 +148,4 @@ jobs:
     uses: ./.github/workflows/linux-static.yml
     with:
       version: ${{ needs.version-preview.outputs.version }}
+      architectures: ${{ needs.version-preview.outputs.architectures }}
